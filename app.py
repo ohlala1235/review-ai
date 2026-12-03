@@ -4,24 +4,17 @@ import os
 from groq import Groq
 import streamlit as st
 
-# ==========================================
-# 1. システム設定・APIキー読み込み
-# ==========================================
 st.set_page_config(
     page_title="FIND COFFEE & BRUNCH | 口コミ管理・AI返信システム",
     page_icon="☕",
     layout="wide",
 )
 
-# クラウドの秘密の金庫（Secrets）からAPIキーを安全に読み込む
 GROQ_API_KEY = st.secrets.get("GROQ_API_KEY", os.getenv("GROQ_API_KEY", ""))
-
+MODEL_NAME = "qwen/qwen3.8-27b"
 HISTORY_FILE = "reply_history.json"
 
 
-# ==========================================
-# 2. 履歴管理関数
-# ==========================================
 def load_history():
     if os.path.exists(HISTORY_FILE):
         try:
@@ -37,9 +30,6 @@ def save_history(history):
         json.dump(history, f, ensure_ascii=False, indent=2)
 
 
-# ==========================================
-# 3. サイドバー（店舗管理・スタイル学習）
-# ==========================================
 with st.sidebar:
     st.markdown("### ☕ 店舗管理パネル")
     store_name = st.text_input("対象店舗名", value="FIND COFFEE & BRUNCH")
@@ -50,18 +40,15 @@ with st.sidebar:
         "過去の返信例や承認履歴から、お店独自のトーン・言葉遣いを自動学習します。"
     )
     default_examples = """【口コミ例1】ブランチのパンケーキとコーヒーが最高でした！また来ます。
-【オーナー返信1】ご来店ありがとうございます！ブランチのお時間をお楽しみいただけたようで大変嬉しく思います。季節ごとのメニューもご用意しておりますので、ぜひまたゆっくりとお立ち寄りください。スタッフ一同心よりお待ちしております！
+【オーナー返信1】ご来店ありがとうございます！☕ ブランチのお時間をお楽しみいただけたようで大変嬉しく思います。季節ごとのメニューもご用意しておりますので、ぜひまたゆっくりとお立ち寄りください。✨
 
 【口コミ例2】休日の昼に行きましたが少し並びました。コーヒーは美味しかったです。
-【オーナー返信2】この度はFIND COFFEE & BRUNCHへお越しいただき誠にありがとうございます。お席へのご案内までお待たせしてしまい申し訳ございませんでした。次回はより快適にお過ごしいただけるよう努めてまいります。またのご来店をお待ちしております。"""
+【オーナー返信2】この度はFIND COFFEE & BRUNCHへお越しいただき誠にありがとうございます。お席へのご案内までお待たせしてしまい申し訳ございませんでした。次回はより快適にお過ごしいただけるよう努めてまいります。☕"""
 
     owner_examples = st.text_area(
         "オーナーの過去返信（お手本）", value=default_examples, height=220
     )
 
-# ==========================================
-# 4. メイン画面
-# ==========================================
 st.title(f"☕ {store_name}")
 st.caption("Google口コミ 自動翻訳・パーソナライズ返信アシスタント")
 
@@ -91,7 +78,7 @@ with col1:
         elif not review_text.strip():
             st.warning("口コミ本文を入力してください。")
         else:
-            with st.spinner("店舗のトーンを学習し、3パターンを作成しています..."):
+            with st.spinner("3パターンを作成しています..."):
                 try:
                     client = Groq(api_key=GROQ_API_KEY)
                     history = load_history()
@@ -99,92 +86,65 @@ with col1:
                     learned_from_history = ""
                     if history:
                         learned_from_history = "\n【最近承認された返信履歴】\n"
-                        for h in history[-3:]:
-                            learned_from_history += f"・口コミ: {h['review'][:40]} → 返信: {h['selected_reply']}\n"
+                        for h in history[-2:]:
+                            learned_from_history += f"・口コミ: {h['review'][:35]} → 返信: {h['selected_reply']}\n"
 
                     base_prompt = f"""
-以下のGoogle口コミの言語と感情を分析し、必ずJSON形式のみで出力してください。
-{{
-  "detected_language": "口コミの言語（例：日本語、英語、韓国語、中国語など）",
-  "sentiment": "感情（ポジティブ / ネガティブ / 中立）",
-  "summary_jp": "オーナー確認用の日本語要約（1文）"
-}}
+次の口コミの言語、感情、1文の日本語要約をJSONのみで返してください。
+{{"detected_language": "言語名", "sentiment": "ポジティブ/ネガティブ/中立", "summary_jp": "要約"}}
 口コミ: {review_text}
 """
                     base_completion = client.chat.completions.create(
-                        model="qwen/qwen3.8-27b",
+                        model=MODEL_NAME,
                         messages=[{"role": "user", "content": base_prompt}],
                         response_format={"type": "json_object"},
-                        temperature=0.3,
+                        temperature=0.2,
                     )
-                    base_res = json.loads(
-                        base_completion.choices[0].message.content
-                    )
+                    base_res = json.loads(base_completion.choices[0].message.content)
                     lang = base_res.get("detected_language", "日本語")
 
-                    learning_instruction = f"""
+                    common_rules = f"""
 あなたはカフェ「{store_name}」のオーナーです。
-以下の【オーナーの返信スタイル】の口調、文章の長さ、接客の距離感、言葉選びのセンスを徹底的に真似して返信を作成してください。
+必ずお客様の口コミと同じ言語（{lang}）で返信文のみを出力してください。前置きや解説は不要です。
 
-【⚠️ 自然な人間らしさの絶対ルール】
-1. 口コミに書かれていない事実を勝手に捏造しないこと（例：お客様が「気になった（まだ食べていない）」と書いている商品を、食べた前提で話さない。「次回ぜひお試しください」と自然に繋げる）。
-2. お客様が値段の安さに触れていても、店側の返信で具体的な金額や「手頃な価格」と復唱しないこと。
-3. お手本にない架空のメニューや設定を勝手に作り出さないこと。
-4. 必ずお客様の口コミと同じ言語（{lang}）で記述すること。返信文のみを出力し、前置きや解説は書かないこと。
-5. 絵文字は自然な割合（目安として5文あたり2〜3個）で入れること。ただし、過剰になりすぎないよう文脈に合う上品な絵文字を自然な場所に配置すること。
+【絶対ルール】
+1. 口コミに書かれていない事実を捏造しない（例：「気になった」だけの商品を「食べた」前提にしない）。
+2. 金額や「手頃な価格」を店側から復唱しない。
+3. お手本にない架空のメニューや設定を作らない。
+4. 絵文字を必ず入れること。目安は5文あたり2〜3個で、文脈に合う自然な絵文字を配置する（絵文字ゼロは禁止）。
 
-【オーナーの返信スタイル】
+【オーナーの返信スタイル（お手本）】
 {owner_examples}
 {learned_from_history}
 """
 
-                    comp_a = client.chat.completions.create(
-                        model="qwen/qwen3.8-27b",
-                        messages=[
-                            {
-                                "role": "user",
-                                "content": learning_instruction
-                                + f"\n【今回の指示】お手本のスタイルをベースにしつつ、**「王道（最も標準的で自然なお礼と再来店の促し）」**のトーンで返信を作成してください。\n\n【お客様の口コミ】\n{review_text}",
-                            }
-                        ],
-                        temperature=0.6,
-                    )
-                    reply_a = comp_a.choices[0].message.content.strip()
+                    styles = [
+                        ("reply_a", "王道（標準的で自然なお礼と再来店の促し）", 0.5),
+                        ("reply_b", "丁寧（細やかな気配りと誠実さ）", 0.6),
+                        ("reply_c", "特別感（深い感謝と温かいおもてなし）", 0.7),
+                    ]
 
-                    comp_b = client.chat.completions.create(
-                        model="qwen/qwen3.8-27b",
-                        messages=[
-                            {
-                                "role": "user",
-                                "content": learning_instruction
-                                + f"\n【今回の指示】お手本のスタイルをベースにしつつ、**「丁寧（より細やかな気配りと誠実さを込めたトーン）」**で返信を作成してください。\n\n【お客様の口コミ】\n{review_text}",
-                            }
-                        ],
-                        temperature=0.7,
-                    )
-                    reply_b = comp_b.choices[0].message.content.strip()
-
-                    comp_c = client.chat.completions.create(
-                        model="qwen/qwen3.8-27b",
-                        messages=[
-                            {
-                                "role": "user",
-                                "content": learning_instruction
-                                + f"\n【今回の指示】お手本のスタイルをベースにしつつ、**「特別感（お客様への深い感謝と、次回来店が楽しみになるような温かいおもてなしのトーン）」**で返信を作成してください。\n\n【お客様の口コミ】\n{review_text}",
-                            }
-                        ],
-                        temperature=0.8,
-                    )
-                    reply_c = comp_c.choices[0].message.content.strip()
-
-                    st.session_state["fast_result_3patterns"] = {
+                    results = {
                         "detected_language": lang,
                         "sentiment": base_res.get("sentiment", "ポジティブ"),
                         "summary_jp": base_res.get("summary_jp", ""),
-                        "reply_a": reply_a,
-                        "reply_b": reply_b,
-                        "reply_c": reply_c,
                     }
+
+                    for key, tone_desc, temp in styles:
+                        comp = client.chat.completions.create(
+                            model=MODEL_NAME,
+                            messages=[
+                                {
+                                    "role": "user",
+                                    "content": common_rules
+                                    + f"\nトーン指定：{tone_desc}\n\n口コミ：{review_text}",
+                                }
+                            ],
+                            temperature=temp,
+                        )
+                        results[key] = comp.choices[0].message.content.strip()
+
+                    st.session_state["fast_result_3patterns"] = results
                     st.session_state["current_review"] = review_text
 
                 except Exception as e:
