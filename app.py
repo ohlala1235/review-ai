@@ -58,10 +58,10 @@ with col1:
     st.subheader("1. 口コミの入力・選択")
 
     samples = {
+        "直接口コミを入力する": "",
         "【デモ・日本語】ブランチとコーヒーへの称賛（ケーキも気になっている）": "週末のブランチで利用しました！エッグベネディクトとハンドドリップのコーヒーが絶品で、店内の雰囲気もすごくオシャレでした。ショーケースのケーキも気になったので次はカフェタイムに行きたいです！",
         "【デモ・英語】外国人観光客からの口コミ": "Amazing brunch spot! The coffee was rich and smooth, and the staff were super welcoming. Definitely coming back next time we're in town!",
         "【デモ・韓国語】旅行者からの口コミ": "브런치 메뉴가 정말 맛있고 커피 향도 너무 좋았어요! 분위기도 좋아서 기분 좋게 시간 보냈습니다.",
-        "直接口コミを入力する": "",
     }
     selected_sample = st.selectbox("テスト用口コミを選択", list(samples.keys()))
     review_text = st.text_area(
